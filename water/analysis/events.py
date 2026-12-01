@@ -9,19 +9,32 @@
    Il volume misurato è poi ripartito tra le componenti attive in proporzione alla loro
    portata nominale, così la somma dei volumi coincide sempre con il misurato.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import pairwise
 
 import numpy as np
 import polars as pl
 
-from .config import EventConfig
+from water.core.config import EventConfig
 
 
 # ----------------------------------------------------------------------------- segmentazione
 def segment_events(df: pl.DataFrame, cfg: EventConfig) -> pl.DataFrame:
-    """Aggiunge a df la colonna `event_id` (null fuori dagli eventi)."""
+    """Segmenta i campioni in eventi di prelievo.
+
+    Un evento è un intervallo con flusso > ``flow_on_lpm``; pause brevi (< ``merge_gap_s``)
+    vengono fuse. Un buco di trasmissione interrompe l'evento.
+
+    Args:
+        df: Campioni puliti.
+        cfg: Parametri di segmentazione.
+
+    Returns:
+        ``df`` con la colonna ``event_id`` (null fuori dagli eventi).
+    """
     t = df["date"].to_numpy().astype("datetime64[us]").astype(np.int64) / 1e6
     q = df["flow"].to_numpy()
     gap = df["is_gap"].to_numpy()
@@ -38,11 +51,10 @@ def segment_events(df: pl.DataFrame, cfg: EventConfig) -> pl.DataFrame:
         cg = np.cumsum(gap)
         gap_between = (cg[idx[1:]] - cg[idx[:-1]]) > 0
     new = np.r_[True, (pause > cfg.merge_gap_s) | (gap_between & (pause > cfg.merge_gap_s / 2))]
-    eid = np.cumsum(new) - 1
     starts = idx[new]
     ends = idx[np.r_[new[1:], True]]
     for k, (a, b) in enumerate(zip(starts, ends)):
-        ev[a:b + 1] = k
+        ev[a : b + 1] = k
     return df.with_columns(event_id=pl.Series(ev).replace(-1, None).cast(pl.Int64))
 
 
@@ -55,7 +67,15 @@ def _median3(x: np.ndarray) -> np.ndarray:
 
 
 def piecewise_levels(q: np.ndarray, cfg: EventConfig) -> list[tuple[int, int, float]]:
-    """Segmenta q in plateau [(i0, i1_incluso, livello)] con test di persistenza."""
+    """Approssima il flusso di un evento con plateau costanti.
+
+    Args:
+        q: Portata dell'evento (l/min) campione per campione.
+        cfg: Soglie dei gradini e persistenza.
+
+    Returns:
+        Lista ``(i0, i1_incluso, livello)``, con i transitori del filtro del sensore già fusi.
+    """
     qs = _median3(q)
     n = qs.size
     segs = []
@@ -68,15 +88,18 @@ def piecewise_levels(q: np.ndarray, cfg: EventConfig) -> list[tuple[int, int, fl
             j_end = min(n, i + cfg.min_level_samples)
             window = qs[i:j_end]
             # il nuovo livello deve persistere ed essere coerente (stesso verso)
-            if window.size == cfg.min_level_samples and np.all(np.abs(window - level) > thr) and \
-                    np.all(np.sign(window - level) == np.sign(qs[i] - level)):
+            if (
+                window.size == cfg.min_level_samples
+                and np.all(np.abs(window - level) > thr)
+                and np.all(np.sign(window - level) == np.sign(qs[i] - level))
+            ):
                 segs.append((s0, i - 1, float(np.median(qs[s0:i]))))
                 s0 = i
                 level = float(np.median(window))
                 i = j_end
                 continue
         # aggiornamento lento del livello (deriva, es. regolazione della doccia)
-        level = float(np.median(qs[s0:i + 1])) if i - s0 < 30 else 0.9 * level + 0.1 * qs[i]
+        level = float(np.median(qs[s0 : i + 1])) if i - s0 < 30 else 0.9 * level + 0.1 * qs[i]
         i += 1
     segs.append((s0, n - 1, float(np.median(qs[s0:n]))))
     return _merge_transients(segs, qs, cfg)
@@ -97,7 +120,7 @@ def _merge_transients(segs, qs, cfg: EventConfig):
                 continue
             if k == 0:
                 segs[1][0] = a
-                segs[1][2] = float(np.median(qs[a:segs[1][1] + 1])) if segs[1][1] - a < 3 else segs[1][2]
+                segs[1][2] = float(np.median(qs[a : segs[1][1] + 1])) if segs[1][1] - a < 3 else segs[1][2]
                 del segs[0]
             elif k == len(segs) - 1:
                 segs[k - 1][1] = b
@@ -105,19 +128,19 @@ def _merge_transients(segs, qs, cfg: EventConfig):
             else:
                 up_before = lv - segs[k - 1][2]
                 up_after = segs[k + 1][2] - lv
-                if up_before * up_after > 0:      # rampa: appartiene al plateau successivo
+                if up_before * up_after > 0:  # rampa: appartiene al plateau successivo
                     segs[k + 1][0] = a
-                else:                              # spike o rimbalzo: al precedente
+                else:  # spike o rimbalzo: al precedente
                     segs[k - 1][1] = b
                 del segs[k]
             changed = True
             break
     out = [segs[0]]
     for a, b, lv in segs[1:]:
-        pa, pb, plv = out[-1]
+        pa, _pb, plv = out[-1]
         thr = max(cfg.min_step_lpm, cfg.min_step_rel * max(plv, 0.5))
         if abs(lv - plv) <= thr:
-            out[-1] = [pa, b, float(np.median(qs[pa:b + 1]))]
+            out[-1] = [pa, b, float(np.median(qs[pa : b + 1]))]
         else:
             out.append([a, b, lv])
     return [tuple(x) for x in out]
@@ -125,15 +148,24 @@ def _merge_transients(segs, qs, cfg: EventConfig):
 
 @dataclass
 class _Comp:
-    hist: list            # breakpoint [(indice, portata nominale)], portata 0 = chiuso
+    hist: list  # breakpoint [(indice, portata nominale)], portata 0 = chiuso
     rate: float
     closed_at: int | None = None
     rate_before_close: float = 0.0
 
 
 def decompose(q: np.ndarray, cfg: EventConfig, dt_s: float = 1.2) -> list[tuple[int, int, np.ndarray]]:
-    """Ritorna una lista di componenti (i_start, i_end, flusso_allocato[i_start:i_end+1]).
-    `dt_s` = passo di campionamento medio, serve solo a convertire in litri."""
+    """Scompone un evento in usi sovrapposti (edge pairing).
+
+    Args:
+        q: Portata dell'evento (l/min).
+        cfg: Parametri di scomposizione.
+        dt_s: Passo medio di campionamento, per convertire in litri.
+
+    Returns:
+        Componenti ``(i_start, i_end, flusso_allocato[i_start:i_end+1])``; la somma dei
+        flussi allocati coincide con ``q``.
+    """
     n = q.size
     segs = piecewise_levels(q, cfg) if n >= 2 * cfg.min_level_samples else [(0, n - 1, float(np.median(q)))]
     if len(segs) == 1:
@@ -142,11 +174,11 @@ def decompose(q: np.ndarray, cfg: EventConfig, dt_s: float = 1.2) -> list[tuple[
     comps: list[_Comp] = []
     active: list[_Comp] = []
 
-    def set_rate(c: _Comp, i: int, r: float):
+    def set_rate(c: _Comp, i: int, r: float) -> None:
         c.rate = max(r, 0.0)
         c.hist.append((i, c.rate))
 
-    def open_comp(i, r):
+    def open_comp(i: int, r: float) -> None:
         r = max(r, 1e-3)
         # riapertura dopo una breve pausa (insaponatura, rubinetto chiuso/riaperto)
         best, best_err = None, 1e9
@@ -162,20 +194,20 @@ def decompose(q: np.ndarray, cfg: EventConfig, dt_s: float = 1.2) -> list[tuple[
             active.append(best)
             return
         if len(active) >= cfg.max_components:
-            set_rate(active[-1], i, active[-1].rate + r)   # assorbi nell'ultimo
+            set_rate(active[-1], i, active[-1].rate + r)  # assorbi nell'ultimo
             return
         c = _Comp(hist=[(i, r)], rate=r)
         comps.append(c)
         active.append(c)
 
-    def close_comp(c: _Comp, i: int):
+    def close_comp(c: _Comp, i: int) -> None:
         c.rate_before_close = c.rate
         c.closed_at = i
         set_rate(c, i, 0.0)
         active.remove(c)
 
     open_comp(segs[0][0], segs[0][2])
-    for (a0, a1, la), (b0, b1, lb) in zip(segs[:-1], segs[1:]):
+    for (_a0, _a1, la), (b0, _b1, lb) in pairwise(segs):
         delta = lb - la
         i = b0
         if delta > 0:
@@ -220,8 +252,11 @@ def decompose(q: np.ndarray, cfg: EventConfig, dt_s: float = 1.2) -> list[tuple[
     # frammenti troppo piccoli (rampe/code del filtro del sensore) -> uso principale coevo
     vols = alloc.sum(axis=1) * dt_s / 60.0
     total = max(vols.sum(), 1e-9)
-    small = [k for k in range(len(comps)) if vols[k] < cfg.min_component_volume_rel * total
-             or vols[k] < cfg.min_component_volume_l]
+    small = [
+        k
+        for k in range(len(comps))
+        if vols[k] < cfg.min_component_volume_rel * total or vols[k] < cfg.min_component_volume_l
+    ]
     big = [k for k in range(len(comps)) if k not in small]
     if big:
         for k in small:
@@ -235,13 +270,20 @@ def decompose(q: np.ndarray, cfg: EventConfig, dt_s: float = 1.2) -> list[tuple[
         if nz.size == 0:
             continue
         a, b = int(nz[0]), int(nz[-1])
-        out.append((a, b, alloc[k, a:b + 1]))
+        out.append((a, b, alloc[k, a : b + 1]))
     return out
 
 
 # ----------------------------------------------------------------------------- feature
-def _event_features(t: np.ndarray, q: np.ndarray, dts: np.ndarray, p: np.ndarray, p_static: np.ndarray,
-                    temp: np.ndarray, counter_l: float) -> dict:
+def _event_features(
+    t: np.ndarray,
+    q: np.ndarray,
+    dts: np.ndarray,
+    p: np.ndarray,
+    p_static: np.ndarray,
+    temp: np.ndarray,
+    counter_l: float,
+) -> dict:
     vol = float(np.sum(q * dts) / 60.0)
     active = q > 0
     active_s = float(dts[active].sum()) if active.any() else 0.0
@@ -255,7 +297,7 @@ def _event_features(t: np.ndarray, q: np.ndarray, dts: np.ndarray, p: np.ndarray
     rise_s = float(t[above[0]] - t[0]) if above.size else 0.0
     fall_s = float(t[-1] - t[above[-1]]) if above.size else 0.0
     # coda a bassa portata (riempimento cassetta WC dopo lo scarico / galleggiante)
-    tail = q[int(0.7 * q.size):] if q.size >= 5 else q
+    tail = q[int(0.7 * q.size) :] if q.size >= 5 else q
     tail_ratio = float(np.mean(tail) / max(plateau, 1e-6))
     drop = np.clip(p_static - p, 0, None)
     plateau_mask = q >= 0.7 * plateau
@@ -288,7 +330,15 @@ def _event_features(t: np.ndarray, q: np.ndarray, dts: np.ndarray, p: np.ndarray
 
 
 def build_uses(df: pl.DataFrame, cfg: EventConfig) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """Ritorna (eventi grezzi, usi scomposti). Gli usi sono l'unità da classificare."""
+    """Calcola le feature degli eventi e degli usi scomposti.
+
+    Args:
+        df: Campioni con ``event_id`` e pressione di riferimento.
+        cfg: Parametri di scomposizione.
+
+    Returns:
+        Eventi grezzi (con le feature di pressione) e usi scomposti, l'unità da classificare.
+    """
     d = df.filter(pl.col("event_id").is_not_null())
     if d.is_empty():
         return pl.DataFrame(), pl.DataFrame()
@@ -300,8 +350,12 @@ def build_uses(df: pl.DataFrame, cfg: EventConfig) -> tuple[pl.DataFrame, pl.Dat
     t_all = date_all.astype("datetime64[us]").astype(np.int64) / 1e6
 
     events, uses = [], []
-    row_idx = df.with_row_index("_i").filter(pl.col("event_id").is_not_null()) \
-        .group_by("event_id", maintain_order=True).agg(i0=pl.col("_i").min(), i1=pl.col("_i").max())
+    row_idx = (
+        df.with_row_index("_i")
+        .filter(pl.col("event_id").is_not_null())
+        .group_by("event_id", maintain_order=True)
+        .agg(i0=pl.col("_i").min(), i1=pl.col("_i").max())
+    )
     dts_all = df["dt_s"].clip(0, 6).to_numpy()
     q_all = df["flow"].to_numpy()
     temp_all = df["water_temp"].to_numpy().astype(float)
@@ -313,10 +367,10 @@ def build_uses(df: pl.DataFrame, cfg: EventConfig) -> tuple[pl.DataFrame, pl.Dat
         dts[0] = np.median(dts) if dts.size > 1 else 1.0
         # il contatore ha latenza: includi qualche campione dopo la fine
         c_end = min(i1 + 4, len(cdv_all) - 1)
-        counter_l = float(np.nansum(cdv_all[i0 + 1:c_end + 1]))
+        counter_l = float(np.nansum(cdv_all[i0 + 1 : c_end + 1]))
         f = _event_features(t, q, dts, p_all[sl], ps_all[sl], temp_all[sl], counter_l)
         j_after = np.searchsorted(t_all, t[-1] + 10.0)
-        p_after = p_all[i1 + 1:j_after]
+        p_after = p_all[i1 + 1 : j_after]
         f["water_hammer_mbar"] = float(np.nanmax(p_after) - ps_all[i0]) if p_after.size else 0.0
         f.update(event_id=eid, start=date_series[i0], end=date_series[i1])
         comps = decompose(q, cfg, float(np.median(dts)) if dts.size else 1.2)
@@ -326,21 +380,38 @@ def build_uses(df: pl.DataFrame, cfg: EventConfig) -> tuple[pl.DataFrame, pl.Dat
             if len(comps) == 1:
                 g = dict(f)
             else:
-                g = _event_features(t[a:b + 1], qa, dts[a:b + 1], p_all[sl][a:b + 1], ps_all[sl][a:b + 1],
-                                    temp_all[sl][a:b + 1], np.nan)
+                g = _event_features(
+                    t[a : b + 1],
+                    qa,
+                    dts[a : b + 1],
+                    p_all[sl][a : b + 1],
+                    ps_all[sl][a : b + 1],
+                    temp_all[sl][a : b + 1],
+                    np.nan,
+                )
                 # le feature di pressione di un uso sovrapposto non sono affidabili
                 g["pressure_drop_mbar"] = np.nan
                 g["hydraulic_k"] = np.nan
                 g["water_hammer_mbar"] = np.nan if b < q.size - 1 else f["water_hammer_mbar"]
-            g.update(event_id=eid, component=k, start=date_series[i0 + a], end=date_series[i0 + b],
-                     overlapped=len(comps) > 1, n_components=len(comps))
+            g.update(
+                event_id=eid,
+                component=k,
+                start=date_series[i0 + a],
+                end=date_series[i0 + b],
+                overlapped=len(comps) > 1,
+                n_components=len(comps),
+            )
             if g["volume_l"] >= cfg.min_event_volume_l:
                 uses.append(g)
 
     ev = pl.DataFrame(events).with_columns(pl.col("start", "end").cast(pl.Datetime("us")))
     us = pl.DataFrame(uses).with_columns(pl.col("start", "end").cast(pl.Datetime("us")))
-    us = us.sort("start").with_row_index("use_id").with_columns(
-        hour=pl.col("start").dt.hour() + pl.col("start").dt.minute() / 60.0,
-        weekday=pl.col("start").dt.weekday(),
+    us = (
+        us.sort("start")
+        .with_row_index("use_id")
+        .with_columns(
+            hour=pl.col("start").dt.hour() + pl.col("start").dt.minute() / 60.0,
+            weekday=pl.col("start").dt.weekday(),
+        )
     )
     return ev, us
