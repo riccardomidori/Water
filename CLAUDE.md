@@ -1,6 +1,6 @@
-# Project: ServerAnalysis
+# Project: ELTEK
 
-This project handles water consumption data, to find leaks and prepare for a energy-disaggregation in order to find appliances based on water usage. 
+This project handles water consumption data to find leaks and prepare for a energy-disaggregation in order to find appliances based on water usage. 
 
 ## Setup
 
