@@ -19,7 +19,7 @@ Run `uv ruffx format` before committing.
 
 ## Project Structure
 
-- `run.py` — entry point (`uv run run.py analyze|validate|synthetic|simulate|mqtt|devices`)
+- `run.py` — entry point (`uv run run.py analyze|validate|synthetic|simulate|fleet|report|mqtt|devices`)
 - `water/` — application source code (installed editable by `uv sync`)
   - `core/` — pipeline config (dataclasses), logging setup, Pydantic models
   - `sources/` — MongoDB/export loader, diaries & household surveys, device registry

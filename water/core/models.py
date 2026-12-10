@@ -162,6 +162,19 @@ class Insights(_Model):
     firmware: str | None = None
 
 
+class Recommendation(_Model):
+    """Azione di water coaching per un'abitazione."""
+
+    device_id: str
+    item: str
+    priority: Literal["alta", "media", "bassa"]
+    title: str
+    action: str
+    saving_m3_year: float | None = None
+    saving_eur_year: float | None = None
+    saving_kwh_year: float | None = None
+
+
 # ----------------------------------------------------------------------------- report
 class AnalysisReport(_Model):
     """Documento finale di un'analisi (serializzato in ``<device>_report.json``)."""
