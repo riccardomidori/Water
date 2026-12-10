@@ -9,6 +9,8 @@ uv run run.py analyze   --device EWCA30196 --start 2026-03-01 --end 2026-03-15
 uv run run.py validate  --device EWCA30196 --start 2026-03-06 --end 2026-03-12
 uv run run.py synthetic --days 14 --drip 0.03 --flapper 30 --leak-day 7
 uv run run.py simulate  --houses 6 --days 14
+uv run run.py fleet                          # tutti i device, tutto lo storico, mese per mese (riprendibile)
+uv run run.py report                         # dataset JSON del report di flotta in output/report
 uv run run.py mqtt      --devices EWCA30196 EWCA30197
 uv run pytest -q
 ```

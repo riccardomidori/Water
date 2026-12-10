@@ -228,7 +228,7 @@ def plant_report(df: pl.DataFrame, events: pl.DataFrame, cfg: InsightConfig) -> 
     """
     res = PlantReport()
     idle = df.filter(pl.col("flow") <= 0)
-    if idle.height:
+    if idle.height and idle["pressure"].drop_nulls().len():
         p = idle["pressure"].drop_nulls()
         hourly = idle.group_by(h=pl.col("date").dt.hour()).agg(p=pl.col("pressure").median()).sort("h")
         med = float(p.median())

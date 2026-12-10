@@ -1,0 +1,190 @@
+<meta name="dash-one-writer">
+<meta name="dash-form" content="freeform">
+<style>
+  .mw { max-width: 1100px; margin: 0 auto; font-family: var(--font-anthropic-sans); color: var(--color-fg); }
+  .mw h1 { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: 2.1rem; line-height: 1.15; margin: 0 0 var(--cds-gap-sm); }
+  .mw h2 { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: 1.55rem; margin: 0 0 var(--cds-gap-xs); }
+  .mw h3 { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); margin: var(--cds-gap-lg) 0 var(--cds-gap-xs); }
+  .mw p { line-height: 1.55; max-width: 72ch; }
+  .mw .lede { font-size: 1.12rem; color: var(--color-fg); }
+  .mw .muted, .mw .note { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+  .mw .eyebrow { text-transform: uppercase; letter-spacing: .08em; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin: 0 0 var(--cds-gap-xs); }
+  .mw section { padding: var(--cds-pad-xl) 0; border-top: 1px solid var(--color-border-line); }
+  .mw section:first-of-type { border-top: 0; padding-top: 0; }
+  .mw nav.mw-toc { display: flex; flex-wrap: wrap; gap: var(--cds-gap-sm); margin: var(--cds-gap-md) 0 var(--cds-gap-lg); }
+  .mw nav.mw-toc a { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); text-decoration: none; border: 1px solid var(--color-border-line); border-radius: 999px; padding: 4px 12px; }
+  .mw nav.mw-toc a:hover { color: var(--color-fg); }
+  .mw .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--cds-gap-md); margin: var(--cds-gap-lg) 0; }
+  .mw .card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); }
+  .mw .kpi .v { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: 1.9rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .mw .kpi .l { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); margin-top: 4px; }
+  .mw .kpi.bad .v { color: var(--color-bad); }
+  .mw .kpi.ok .v { color: var(--color-ok); }
+  .mw .chart { position: relative; width: 100%; min-height: 260px; }
+  .mw .chart.tall { min-height: 380px; }
+  .mw .chart svg { display: block; width: 100%; overflow: visible; }
+  .mw .chart text { font-size: 11px; fill: var(--cds-text-secondary); }
+  .mw .chart .axis path, .mw .chart .axis line { stroke: var(--cds-chart-axis); }
+  .mw .chart .grid line { stroke: var(--cds-chart-grid); }
+  .mw .tip { position: absolute; pointer-events: none; background: var(--cds-surface-popover); border: 1px solid var(--cds-border); box-shadow: var(--cds-shadow-popover); border-radius: var(--cds-radius); padding: 6px 9px; font-size: 12px; line-height: 1.4; color: var(--color-fg); white-space: nowrap; z-index: 5; }
+  .mw .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin: var(--cds-gap-xs) 0 var(--cds-gap-sm); }
+  .mw .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  .mw .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--cds-gap-lg); }
+  .mw .tablewrap { overflow-x: auto; }
+  .mw table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .mw th, .mw td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--color-border-line); vertical-align: top; }
+  .mw th { color: var(--color-fg-muted); font-weight: var(--cds-font-weight-medium); font-size: var(--cds-font-size-caption); }
+  .mw td.n, .mw th.n { text-align: right; }
+  .mw .sev { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid currentColor; }
+  .mw .sev.critical { color: var(--color-bad); } .mw .sev.warning { color: var(--color-warn); } .mw .sev.info { color: var(--color-fg-muted); }
+  .mw .houses { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--cds-gap-md); }
+  .mw .house h4 { margin: 0; font-size: 1.05rem; }
+  .mw .house .score { font-family: var(--font-anthropic-serif); font-size: 2.4rem; line-height: 1; }
+  .mw .house .row { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; padding: 3px 0; border-bottom: 1px dashed var(--color-border-line); }
+  .mw .house .row span:last-child { font-variant-numeric: tabular-nums; }
+  .mw .house ul { padding-left: 18px; margin: var(--cds-gap-sm) 0 0; font-size: 13px; line-height: 1.45; }
+  .mw .house li { margin-bottom: 6px; }
+  .mw .prio { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; margin-right: 4px; }
+  .mw .prio.alta { color: var(--color-bad); } .mw .prio.media { color: var(--color-warn); } .mw .prio.bassa { color: var(--color-fg-muted); }
+  .mw .ideas { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--cds-gap-md); }
+  .mw .ideas .card h4 { margin: 0 0 6px; font-size: 1rem; }
+  .mw .ideas .card p { font-size: 13.5px; margin: 0; }
+  .mw .tag { display: inline-block; font-size: 11px; color: var(--color-fg-muted); border: 1px solid var(--color-border-line); border-radius: 999px; padding: 1px 8px; margin-bottom: 8px; }
+  .mw details { margin-top: var(--cds-gap-lg); }
+  .mw summary { cursor: pointer; color: var(--color-fg-muted); }
+  .mw .callout { border-left: 3px solid var(--color-warn); padding: var(--cds-pad-sm) var(--cds-pad-md); background: var(--color-panel); border-radius: 0 var(--cds-radius) var(--cds-radius) 0; margin: var(--cds-gap-md) 0; font-size: 14px; }
+  @media print { .mw nav.mw-toc { display: none; } .mw section { break-before: page; } }
+</style>
+
+<div class="mw" data-read lang="it">
+
+<section id="intro">
+  <p class="eyebrow">Midori · sensori acqua residenziali Eltek · report di flotta</p>
+  <h1>Dove va l'acqua delle case monitorate, quanta se ne perde e quanta se ne può risparmiare</h1>
+  <p class="lede">Su <b data-draw="k-houses" data-source="kpi" data-field="households" data-row="0" class="dash-skeleton">—</b> abitazioni e <b data-draw="k-days" data-source="kpi" data-field="days" data-row="0" class="dash-skeleton">—</b> giorni di misure al secondo. Acqua evitabile senza rinunce: <b data-draw="k-avoid" data-source="kpi" data-field="avoidable_pct" data-row="0" class="dash-skeleton">—</b> del consumo, di cui <b data-draw="k-leak" data-source="kpi" data-field="leak_pct" data-row="0" class="dash-skeleton">—</b> in perdite; il resto se ne va in docce lunghe, scarichi abbondanti e rubinetti senza aeratore.</p>
+  <nav class="mw-toc" aria-label="Capitoli">
+    <a href="#dati">1 · I dati</a><a href="#disaggregazione">2 · Disaggregazione</a><a href="#perdite">3 · Leak detection</a><a href="#coaching">4 · Water coaching</a><a href="#proposte">5 · Proposte</a><a href="#metodo">Metodo</a>
+  </nav>
+  <div class="kpis">
+    <div class="card kpi"><div class="v" data-draw="k-m3" data-source="kpi" data-field="m3_total" data-row="0">—</div><div class="l">m³ misurati</div></div>
+    <div class="card kpi"><div class="v" data-draw="k-lday" data-source="kpi" data-field="l_day_avg" data-row="0">—</div><div class="l">litri/giorno per abitazione (media)</div></div>
+    <div class="card kpi bad"><div class="v" data-draw="k-leakl" data-source="kpi" data-field="leak_l_day_avg" data-row="0">—</div><div class="l">litri/giorno persi in perdite (media per casa)</div></div>
+    <div class="card kpi"><div class="v" data-draw="k-crit" data-source="kpi" data-field="alerts_critical" data-row="0">—</div><div class="l">allarmi critici di perdita</div></div>
+    <div class="card kpi ok"><div class="v" data-draw="k-save" data-source="kpi" data-field="m3_year_saving" data-row="0">—</div><div class="l">m³/anno risparmiabili sulla flotta</div></div>
+    <div class="card kpi ok"><div class="v" data-draw="k-eur" data-source="kpi" data-field="eur_year" data-row="0">—</div><div class="l">€/anno risparmiabili (acqua + energia)</div></div>
+  </div>
+</section>
+
+<section id="dati">
+  <p class="eyebrow">Capitolo 1</p>
+  <h2>I dati: 8 sensori, campioni ogni 1,2 secondi</h2>
+  <p>Ogni sensore misura portata, contatore volumetrico, pressione e stato della valvola. I dati arrivano via MQTT in MongoDB e sono stati analizzati mese per mese con la stessa pipeline per tutte le case. Tre utenze hanno compilato un diario (DG, L, B) e due un questionario.</p>
+  <div class="callout"><b>Il contatore ha un bug di firmware</b>: i millilitri vengono trasmessi senza zeri iniziali (37503,099 arriva come 37503,99). La pipeline lo corregge in automatico; la tabella mostra quanti valori sono stati ricostruiti in ogni casa. Va segnalato a Eltek.</div>
+  <div class="tablewrap">
+    <table data-source="households" data-row-key="device_id" id="tab-quality">
+      <thead><tr>
+        <th data-field="device_id">Sensore</th><th data-field="utenza">Utenza</th><th data-field="first_day">Dal</th><th data-field="last_day">Al</th>
+        <th data-field="days" class="n">Giorni equivalenti</th><th data-field="samples" class="n">Campioni</th>
+        <th data-field="repaired_pct" class="n">Contatore corretto</th><th data-field="pressure_errors" class="n">Errori pressione</th><th data-field="pressure_mbar" class="n">Pressione statica</th>
+      </tr></thead>
+      <tbody data-draw="tab-quality"></tbody>
+    </table>
+  </div>
+  <p class="note">Giorni equivalenti = somma della copertura giornaliera (un giorno con il 50% dei campioni vale mezzo giorno). Le medie al giorno di questo report usano questo denominatore.</p>
+</section>
+
+<section id="disaggregazione">
+  <p class="eyebrow">Capitolo 2 · Disaggregazione</p>
+  <h2>Cosa consuma ogni casa, uso per uso</h2>
+  <p>Ogni prelievo viene separato dagli altri (anche quando si sovrappongono), riconosciuto dalla sua firma (volume, durata, portata, caduta di pressione) e attribuito a un uso. Gli elettrodomestici si riconoscono come cicli di riempimenti a elettrovalvola; le cassette WC come copie identiche che si ripetono a ogni ora.</p>
+  <h3 id="h-enduse">Litri al giorno per uso, per abitazione</h3>
+  <div class="legend" data-draw="legend-enduse" data-source="enduse"></div>
+  <div class="chart tall" data-draw="chart-enduse" data-source="enduse households" id="chart-enduse"></div>
+  <div class="grid2">
+    <div>
+      <h3 id="h-share">Quota media della flotta</h3>
+      <div class="chart" data-draw="chart-share" data-source="fleet_enduse" id="chart-share"></div>
+    </div>
+    <div>
+      <h3 id="h-hourly">Quando si usa l'acqua (litri/giorno per ora, abitazione media)</h3>
+      <div class="chart" data-draw="chart-hourly" data-source="hourly" id="chart-hourly"></div>
+    </div>
+  </div>
+  <h3 id="h-monthly">Consumo medio giornaliero, mese per mese</h3>
+  <div class="chart" data-draw="chart-monthly" data-source="monthly" id="chart-monthly"></div>
+  <p class="note">Mesi con almeno 5 giorni coperti all'80%. Le linee spezzate indicano mesi senza dati sufficienti.</p>
+
+  <h3 id="h-valid">Quanto ci si può fidare: confronto con i diari</h3>
+  <p>Per ogni annotazione del diario cerchiamo un uso della stessa classe riconosciuto vicino all'orario scritto (±5 minuti per DG, ±10 per il diario cartaceo di L). Rubinetti, WC e lavatrice sono riconosciuti bene; la doccia breve resta il punto debole, perché con un solo sensore è difficile distinguerla da un lavandino usato a lungo.</p>
+  <div class="chart" data-draw="chart-valid" data-source="validation" id="chart-valid"></div>
+  <h3 id="h-sim">E con più etichette? Simulazione su 6 case sintetiche (macro-F1, 1 = perfetto)</h3>
+  <p>Con poche etichette per casa il modello addestrato fa peggio delle regole fisiche attuali; con un pulsante in app (orario esatto) bastano circa 6–7 giorni per superarle, e un modello addestrato su altre case arriva più in alto senza etichette della casa nuova. Quest'ultimo valore è ottimistico, perché le case simulate si assomigliano più di quelle reali.</p>
+  <div class="legend" data-draw="legend-sim" data-source="simulation"></div>
+  <div class="chart" data-draw="chart-sim" data-source="simulation" id="chart-sim"></div>
+</section>
+
+<section id="perdite">
+  <p class="eyebrow">Capitolo 3 · Leak detection</p>
+  <h2>Perdite: cosa abbiamo trovato</h2>
+  <p>Otto rilevatori indipendenti guardano il flusso minimo notturno, le pause mancanti, i flussi continui a bassa portata, i rabbocchi periodici della cassetta, il contatore che avanza a flussimetro fermo e il calo di pressione a valvola chiusa. Nessuna perdita è stata ancora confermata sul campo: gli allarmi vanno verificati con le utenze.</p>
+  <h3 id="h-leakhouse">Litri al giorno persi, per abitazione e tipo di perdita</h3>
+  <div class="legend" data-draw="legend-leaks" data-source="waste"></div>
+  <div class="chart" data-draw="chart-leaks" data-source="waste households" id="chart-leaks"></div>
+  <h3 id="h-mnf">Flusso minimo notturno (ore 1–5)</h3>
+  <p class="note">Una cella per notte: grigio = il flusso si è fermato (minimo notturno zero), rosso = non si è mai fermato tra l'1 e le 5 (più intenso = più acqua), vuoto = nessun dato. Più notti rosse di fila sono il segnale classico di una perdita continua.</p>
+  <div class="chart" data-draw="chart-mnf" data-source="nights" id="chart-mnf"></div>
+  <h3 id="h-alerts">Elenco degli allarmi</h3>
+  <div class="tablewrap" style="max-height: 520px; overflow-y: auto;">
+    <table data-source="alerts" data-row-key="device_id,type,start" id="tab-alerts">
+      <thead><tr><th data-field="severity">Gravità</th><th data-field="device_id">Sensore</th><th data-field="type">Tipo</th><th data-field="start">Inizio</th><th data-field="est_loss_l_day" class="n">Perdita stimata (l/giorno)</th><th data-field="evidence">Evidenza</th></tr></thead>
+      <tbody data-draw="tab-alerts"></tbody>
+    </table>
+  </div>
+</section>
+
+<section id="coaching">
+  <p class="eyebrow">Capitolo 4 · Water coaching</p>
+  <h2>Quanto si può risparmiare, casa per casa</h2>
+  <p>Lo spreco è la parte del consumo evitabile senza rinunciare a nulla: le perdite, la doccia oltre 5 minuti o oltre 8 l/min, gli scarichi oltre 6 litri, i rubinetti oltre 6 l/min senza aeratore. Per la doccia contiamo anche l'energia per scaldare l'acqua.</p>
+  <h3 id="h-waste">Litri al giorno evitabili, per voce</h3>
+  <div class="legend" data-draw="legend-waste" data-source="waste"></div>
+  <div class="chart" data-draw="chart-waste" data-source="waste households" id="chart-waste"></div>
+  <div class="callout">Il risparmio in bolletta per famiglia è contenuto, perché in Italia l'acqua costa poco (circa 2,3 €/m³). Il valore del servizio sta soprattutto in tre punti: le perdite trovate in ore invece che a fine anno, prima che diventino danni; l'energia per scaldare l'acqua della doccia; i dati aggregati per gestori e condomini.</div>
+  <p>Sulla flotta il risparmio vale <b data-draw="k-save2" data-source="kpi" data-field="m3_year_saving" data-row="0">—</b> m³/anno, <b data-draw="k-kwh" data-source="kpi" data-field="kwh_year" data-row="0">—</b> kWh/anno di acqua calda e <b data-draw="k-co2" data-source="kpi" data-field="co2_kg_year" data-row="0">—</b> kg di CO₂/anno.</p>
+  <h3 id="h-houses">Scheda di ogni abitazione</h3>
+  <p class="note">Punteggio 0–100: 40 punti per l'assenza di perdite, 35 per una quota evitabile bassa, 25 per il consumo pro capite rispetto alla media italiana (215 l/persona/giorno; 12,5 punti neutri quando gli occupanti non sono noti).</p>
+  <div class="houses" data-draw="houses" data-source="households recommendations" id="houses"></div>
+</section>
+
+<section id="proposte">
+  <p class="eyebrow">Capitolo 5 · Proposte</p>
+  <h2>Cosa costruire adesso</h2>
+  <p>I dati al secondo permettono molto più di una bolletta: un servizio che vede le perdite in poche ore, sa cosa succede in casa e lo trasforma in risparmi misurabili. Le proposte, in ordine di impatto e fattibilità.</p>
+  <div class="ideas">
+    <div class="card"><span class="tag">Perdite · subito</span><h4>Allarmi in tempo reale con chiusura della valvola</h4><p>Flusso continuo, rottura e cassetta che perde diventano notifiche entro poche ore. Per gli allarmi critici (rottura, flusso ad alta portata per ore) la valvola del sensore si chiude da app con un tocco, o in automatico se l'utente lo sceglie. È il servizio più vendibile: evita danni da allagamento, interessa le assicurazioni.</p></div>
+    <div class="card"><span class="tag">Perdite · subito</span><h4>Test di tenuta notturno automatico</h4><p>Ogni notte alle 3, se il flusso è zero da 30 minuti, la valvola si chiude per 5 minuti e si misura il calo di pressione. Scopre micro-perdite sotto la soglia del flussimetro e certifica "impianto a tenuta" ogni giorno. Serve confermare con Eltek che il trasduttore è a valle della valvola.</p></div>
+    <div class="card"><span class="tag">Coaching · 1-2 mesi</span><h4>Report mensile personale</h4><p>Ogni mese: litri per uso, confronto con il mese prima e con case simili, i 3 interventi con il risparmio in € (riparare la cassetta, soffione da 7 l/min, aeratori). Gli studi sul feedback comportamentale riportano riduzioni del 5–15%.</p></div>
+    <div class="card"><span class="tag">Coaching · 1-2 mesi</span><h4>Doccia: timer e obiettivi</h4><p>La doccia è l'uso più energivoro. Una notifica dopo la doccia ("7 minuti, 52 litri, 0,9 kWh, ieri erano 5") e una sfida settimanale sulla durata trasformano un dato in un'abitudine.</p></div>
+    <div class="card"><span class="tag">Modello · 2-3 mesi</span><h4>Pulsante "sto usando…" in app</h4><p>Per 2 settimane su 10–20 case pilota: un tocco registra l'orario esatto dell'uso. Dalla simulazione è il modo più veloce per migliorare la disaggregazione e addestrare un modello unico che funziona anche sulle case nuove.</p></div>
+    <div class="card"><span class="tag">Impianto · 2-3 mesi</span><h4>Manutenzione predittiva</h4><p>La pressione misurata a ogni uso dà la resistenza idraulica dell'impianto: se cresce nel tempo, filtri intasati o calcare. Pressione statica alta (&gt; 5 bar) e colpi d'ariete diventano consigli di intervento con il risparmio atteso.</p></div>
+    <div class="card"><span class="tag">Energia · 3-6 mesi</span><h4>Acqua calda ed energia</h4><p>Unendo il sensore d'acqua ai dati elettrici o del gas si separano con certezza lavatrice, lavastoviglie e scaldabagno, e si stima la bolletta energetica dell'acqua calda. È il ponte verso la disaggregazione energetica.</p></div>
+    <div class="card"><span class="tag">Servizi · 6+ mesi</span><h4>Servizi per utility e condomini</h4><p>Profili orari aggregati e anonimi per la previsione della domanda, la gestione della pressione di rete e il bilancio idrico di distretto; per i condomini, ripartizione dei consumi e allarmi sulle parti comuni.</p></div>
+    <div class="card"><span class="tag">Prodotto · subito</span><h4>Correzioni lato sensore</h4><p>Correggere il formato del contatore, salvare le date in UTC, documentare la soglia minima del flussimetro e i valori della valvola, ridurre i buchi di trasmissione: ogni miglioramento del dato aumenta la precisione di tutte le analisi.</p></div>
+  </div>
+</section>
+
+<section id="metodo">
+  <h2>Metodo e limiti</h2>
+  <details>
+    <summary>Come sono calcolati i numeri di questo report</summary>
+    <p><b>Pipeline.</b> Pulizia (codici di errore 2³¹−1, correzione del contatore con programmazione dinamica), segmentazione degli eventi, separazione degli usi sovrapposti (edge pairing), classificazione ibrida: cicli di elettrodomestici, template delle cassette (DBSCAN), verosimiglianza fisica con prior di letteratura (REU2016, SEQREUS, WEUSEDTO) adattata a ogni casa, firma idraulica ΔP/Q², ricostruzione delle docce interrotte.</p>
+    <p><b>Perdite.</b> Minimum Night Flow con baseline e CUSUM, assenza di pause di 15 minuti, flusso continuo, burst, bassa portata prolungata, rabbocchi periodici della cassetta, volume sotto soglia dal contatore, test di pressione a valvola chiusa. Validati su dati sintetici con perdite note; sui dati reali non ci sono perdite confermate.</p>
+    <p><b>Spreco.</b> Doccia: volume oltre min(portata, 8 l/min) × min(durata, 5 min). WC: volume oltre 6 litri per scarico. Rubinetti: con portata oltre 6 l/min, la quota che un aeratore da 5 l/min eviterebbe. Perdite: volume misurato degli episodi. Tariffa 2,3 €/m³; energia doccia: 60% acqua calda a +25 °C, rendimento 90%, 0,12 €/kWh, 0,2 kg CO₂/kWh.</p>
+    <p><b>Limiti.</b> Diari pochi e approssimativi; la temperatura dell'acqua del sensore non è affidabile e non è usata; il diario B (EWCS30143) cade in un periodo senza dati; occupanti noti solo per 3 abitazioni; risparmi stimati, da verificare con interventi reali.</p>
+    <p>Ogni numero del report rimanda alla sua fonte (pannello Fonti), che contiene anche il codice Python che l'ha generata.</p>
+  </details>
+</section>
+
+</div>
+<script src="app.js"></script>
+<script src="charts.js"></script>

@@ -177,6 +177,45 @@ def cmd_simulate(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_fleet(args: argparse.Namespace) -> int:
+    """Analisi di tutti i device su tutto lo storico, un mese alla volta (riprendibile).
+
+    Args:
+        args: Argomenti della riga di comando.
+
+    Returns:
+        Codice di uscita.
+    """
+    from water.analysis.fleet import run_fleet
+    from water.reporting import log_table
+
+    status = run_fleet(
+        Path(args.out),
+        devices=args.devices,
+        mongo_uri=args.mongo,
+        cache_dir=Path(args.cache) if args.cache else None,
+        force=args.force,
+    )
+    log_table("Stato analisi di flotta", status.group_by("status").len())
+    return 0 if status.filter(pl.col("status") == "error").is_empty() else 1
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    """Esporta i dataset del report di flotta (JSON) dai risultati di ``fleet``.
+
+    Args:
+        args: Argomenti della riga di comando.
+
+    Returns:
+        Codice di uscita.
+    """
+    from water.reporting.fleet_export import export_datasets
+
+    files = export_datasets(Path(args.fleet), Path(args.out), diaries=not args.no_diaries)
+    logger.info(f"{len(files)} dataset in {args.out}")
+    return 0
+
+
 def cmd_mqtt(args: argparse.Namespace) -> int:
     """Avvia l'acquisizione MQTT -> MongoDB (Ctrl+C per fermare).
 
@@ -260,6 +299,18 @@ def build_parser() -> argparse.ArgumentParser:
     pm.add_argument("--out", default=str(OUTPUT / "simulation"))
     pm.add_argument("--show", action="store_true", help="mostra la curva di apprendimento")
 
+    pf = sub.add_parser("fleet", help="analisi di tutti i device, mese per mese")
+    pf.add_argument("--devices", nargs="*")
+    pf.add_argument("--out", default=str(OUTPUT / "fleet"))
+    pf.add_argument("--mongo", default="mongodb://localhost:27017/")
+    pf.add_argument("--cache", default="data/cache")
+    pf.add_argument("--force", action="store_true", help="rianalizza anche i mesi già fatti")
+
+    pr = sub.add_parser("report", help="dataset del report di flotta (dopo 'fleet')")
+    pr.add_argument("--fleet", default=str(OUTPUT / "fleet"))
+    pr.add_argument("--out", default=str(OUTPUT / "report"))
+    pr.add_argument("--no-diaries", action="store_true")
+
     pq = sub.add_parser("mqtt", help="acquisizione MQTT -> MongoDB")
     pq.add_argument("--devices", nargs="*")
     pq.add_argument("--frequency", type=int)
@@ -286,6 +337,8 @@ def main(argv: list[str] | None = None) -> int:
         "validate": cmd_analyze,
         "synthetic": cmd_synthetic,
         "simulate": cmd_simulate,
+        "fleet": cmd_fleet,
+        "report": cmd_report,
         "mqtt": cmd_mqtt,
         "devices": cmd_devices,
     }

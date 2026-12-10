@@ -536,15 +536,17 @@ def detect_leaks(df: pl.DataFrame, uses: pl.DataFrame, cfg: LeakConfig) -> tuple
     for r in runs.filter(
         (pl.col("duration_s") > cfg.continuous_flow_alert_h * 3600) & (pl.col("mean_flow_lpm") > cfg.drip_max_flow_lpm)
     ).iter_rows(named=True):
-        loss = r["mean_flow_lpm"] * 1440
+        hours = r["duration_s"] / 3600
+        loss = r["volume_l"] if hours < 24 else r["mean_flow_lpm"] * 1440
         alerts.append(
             _alert(
                 "continuous_flow",
-                "critical" if r["mean_flow_lpm"] > 1 else "warning",
+                "critical" if hours >= 6 else "warning",
                 r["start"],
                 r["end"],
                 loss,
-                f"Flusso ininterrotto per {r['duration_s'] / 3600:.1f} h a {r['mean_flow_lpm']:.2f} l/min",
+                f"Flusso ininterrotto per {hours:.1f} h a {r['mean_flow_lpm']:.2f} l/min, {r['volume_l']:.0f} l "
+                "(rubinetto dimenticato, irrigazione, rottura?)",
             )
         )
     burst = continuous_runs(df, min_flow=cfg.burst_flow_lpm, max_pause_s=5).filter(
@@ -586,16 +588,20 @@ def detect_leaks(df: pl.DataFrame, uses: pl.DataFrame, cfg: LeakConfig) -> tuple
     )
     tables["low_flow_runs"] = drips
     for r in drips.iter_rows(named=True):
-        loss = r["mean_flow_lpm"] * 1440
+        # perdita = acqua realmente persa nell'episodio (non l'estrapolazione a 24 h di pochi minuti);
+        # gravità dalla durata: un flusso basso che dura ore non è un uso umano
+        hours = r["duration_s"] / 3600
+        loss = r["volume_l"] if hours < 24 else r["mean_flow_lpm"] * 1440
+        severity = "critical" if hours >= 6 else "warning" if hours >= 2 else "info"
         alerts.append(
             _alert(
                 "low_flow_leak",
-                _loss_severity(loss),
+                severity,
                 r["start"],
                 r["end"],
                 loss,
-                f"Bassa portata costante {r['mean_flow_lpm']:.2f} l/min per "
-                f"{r['duration_s'] / 60:.0f} min (gocciolamento, WC che scarica in tazza, valvola)",
+                f"Bassa portata costante {r['mean_flow_lpm']:.2f} l/min per {hours:.1f} h, "
+                f"{r['volume_l']:.0f} l persi (gocciolamento, WC che scarica in tazza, valvola)",
             )
         )
 
@@ -636,7 +642,8 @@ def detect_leaks(df: pl.DataFrame, uses: pl.DataFrame, cfg: LeakConfig) -> tuple
     pd_ = pressure_decay_tests(df, cfg)
     tables["pressure_decay"] = pd_
     for r in pd_.iter_rows(named=True):
-        if r["decay_mbar_min"] >= cfg.pressure_decay_alert_mbar_min:
+        # serve un calo netto: la pendenza da sola è sensibile ai transitori di chiusura
+        if r["decay_mbar_min"] >= cfg.pressure_decay_alert_mbar_min and r["p_end_mbar"] < r["p_start_mbar"] - 50:
             alerts.append(
                 _alert(
                     "pressure_decay",
