@@ -55,6 +55,9 @@ html = html.replace(
 html = html.replace(
     '<script src="charts.js"></script>', "<script>" + (page / "charts.js").read_text(encoding="utf-8") + "</script>"
 )
+html = html.replace(
+    '<script src="energy.js"></script>', "<script>" + (page / "energy.js").read_text(encoding="utf-8") + "</script>"
+)
 out.write_text(
     "<!doctype html><html><head><meta charset='utf-8'>"
     + stub.replace("%DATA%", json.dumps(datasets))

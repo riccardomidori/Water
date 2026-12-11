@@ -11,6 +11,8 @@ uv run run.py synthetic --days 14 --drip 0.03 --flapper 30 --leak-day 7
 uv run run.py simulate  --houses 6 --days 14
 uv run run.py fleet                          # tutti i device, tutto lo storico, mese per mese (riprendibile)
 uv run run.py report                         # dataset JSON del report di flotta in output/report
+uv run run.py appliances                     # riferimento elettrico (lavatrice/lavastoviglie/asciugatrice) da data/premium_dataset.parquet
+uv run run.py weusedto                       # banco di prova sul dataset aperto WEUSEDTO (data/WEUSEDTO-Data-main)
 uv run run.py mqtt      --devices EWCA30196 EWCA30197
 uv run pytest -q
 ```

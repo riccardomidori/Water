@@ -63,7 +63,7 @@
   <h1>Dove va l'acqua delle case monitorate, quanta se ne perde e quanta se ne può risparmiare</h1>
   <p class="lede">Su <b data-draw="k-houses" data-source="kpi" data-field="households" data-row="0" class="dash-skeleton">—</b> abitazioni e <b data-draw="k-days" data-source="kpi" data-field="days" data-row="0" class="dash-skeleton">—</b> giorni di misure al secondo. Acqua evitabile senza rinunce: <b data-draw="k-avoid" data-source="kpi" data-field="avoidable_pct" data-row="0" class="dash-skeleton">—</b> del consumo, di cui <b data-draw="k-leak" data-source="kpi" data-field="leak_pct" data-row="0" class="dash-skeleton">—</b> in perdite; il resto se ne va in docce lunghe, scarichi abbondanti e rubinetti senza aeratore.</p>
   <nav class="mw-toc" aria-label="Capitoli">
-    <a href="#dati">1 · I dati</a><a href="#disaggregazione">2 · Disaggregazione</a><a href="#perdite">3 · Leak detection</a><a href="#coaching">4 · Water coaching</a><a href="#proposte">5 · Proposte</a><a href="#metodo">Metodo</a>
+    <a href="#dati">1 · I dati</a><a href="#disaggregazione">2 · Disaggregazione</a><a href="#perdite">3 · Leak detection</a><a href="#coaching">4 · Water coaching</a><a href="#energia">5 · Acqua ed energia</a><a href="#proposte">6 · Proposte</a><a href="#metodo">Metodo</a>
   </nav>
   <div class="kpis">
     <div class="card kpi"><div class="v" data-draw="k-m3" data-source="kpi" data-field="m3_total" data-row="0">—</div><div class="l">m³ misurati</div></div>
@@ -121,6 +121,25 @@
   <p>Con poche etichette per casa il modello addestrato fa peggio delle regole fisiche attuali; con un pulsante in app (orario esatto) bastano circa 6–7 giorni per superarle, e un modello addestrato su altre case arriva più in alto senza etichette della casa nuova. Quest'ultimo valore è ottimistico, perché le case simulate si assomigliano più di quelle reali.</p>
   <div class="legend" data-draw="legend-sim" data-source="simulation"></div>
   <div class="chart" data-draw="chart-sim" data-source="simulation" id="chart-sim"></div>
+
+  <h3 id="h-bench">Banco di prova esterno: una casa di Napoli misurata utenza per utenza</h3>
+  <p>I diari sono pochi e approssimativi, quindi abbiamo cercato dati pubblici con la verità a terra. Per l'acqua esistono pochissimi dataset di questo tipo; l'unico italiano è <b>WEUSEDTO</b> (Università della Campania, Di Mauro et al. 2022, licenza CC-BY 4.0): un appartamento di Napoli con una persona, in cui lavabo, bidet, lavello, doccia e lavatrice hanno ciascuno un flussimetro al secondo. Sommando le utenze abbiamo costruito un contatore generale virtuale nel formato dei nostri sensori e ci abbiamo fatto girare la pipeline, su <b data-draw="b-days" data-source="benchmark" class="dash-skeleton">—</b> giorni. Il dataset non ha la pressione, e di WC e lavastoviglie ha solo gli orari: per questi due la forma del prelievo è sintetica e i loro numeri qui sotto vanno presi con cautela.</p>
+  <div class="tablewrap">
+    <table data-source="benchmark" data-row-key="class" id="tab-bench">
+      <thead><tr>
+        <th>Uso</th><th data-field="uses" class="n">Usi veri</th><th data-field="recall_pct" class="n">Riconosciuti (richiamo)</th>
+        <th data-field="precision_pct" class="n">Corretti tra i predetti (precisione)</th><th data-field="f1_pct" class="n">F1</th><th data-field="volume_err_pct" class="n">Errore sul volume</th>
+      </tr></thead>
+      <tbody data-draw="tab-bench"></tbody>
+    </table>
+  </div>
+  <p class="note">Usi da almeno 0,2 litri. Il lavello di cucina conta come rubinetto. Accuratezza complessiva <b data-draw="b-acc" data-source="benchmark">—</b>; <b data-draw="b-acc-grouped" data-source="benchmark">—</b> leggendo bidet e rubinetti insieme.</p>
+  <p><b>Cosa ne abbiamo ricavato.</b></p>
+  <ul>
+    <li><b>Il bidet non si distingue da un rubinetto.</b> In questa casa un uso del bidet è in mediana 1,1 litri in 27 secondi a 3 l/min, quasi identico al lavabo (0,65 litri, 20 secondi, 2,6 l/min); l'F1 del bidet è <b data-draw="b-bidet-f1" data-source="benchmark">—</b>. Abbiamo provato a usare queste misure come prior: il bidet migliora, ma i rubinetti peggiorano di più e l'accuratezza complessiva scende, quindi non l'abbiamo adottato. Nei grafici sopra <b>bidet e rubinetti vanno letti insieme</b>; i litri attribuiti al bidet sono probabilmente sovrastimati (in WEUSEDTO una persona usa circa 3 litri al giorno di bidet, mentre nell'abitazione L, anch'essa con una persona, ne attribuiamo più di 30).</li>
+    <li><b>La lavatrice moderna fa molti riempimenti brevi.</b> Oltre a un riempimento grande per fase (circa 10 litri in un minuto) fa rabbocchi da 1–2 litri e risciacqui a impulsi da 2–5 litri: la pipeline vede solo i riempimenti grandi (F1 <b data-draw="b-wash-f1" data-source="benchmark">—</b>, errore sul volume <b data-draw="b-wash-err" data-source="benchmark">—</b>). Una regola che aggrega i riempimenti brevi alla stessa portata porta qui l'F1 a <b data-draw="b-wash-f1-sat" data-source="benchmark">—</b> (errore <b data-draw="b-wash-err-sat" data-source="benchmark">—</b>), ma nelle nostre case peggiora il diario DG (rubinetti e WC) e spinge cicli e litri della lavatrice oltre il riferimento elettrico: rabbocchi, WC e rubinetti lì hanno la stessa portata. È nel codice ma disattivata. Ne segue che i litri della lavatrice del capitolo 5 sono probabilmente un minimo.</li>
+    <li><b>Le docce brevi interrotte restano difficili</b> (richiamo <b data-draw="b-shower-rec" data-source="benchmark">—</b>): qui la doccia è spesso spezzata in tratti da 10–12 litri a 5 l/min, che senza pressione somigliano a un lavandino. È lo stesso punto debole che vediamo nei diari.</li>
+  </ul>
 </section>
 
 <section id="perdite">
@@ -156,8 +175,48 @@
   <div class="houses" data-draw="houses" data-source="households recommendations" id="houses"></div>
 </section>
 
+<section id="energia">
+  <p class="eyebrow">Capitolo 5 · Acqua ed energia</p>
+  <h2>Lavatrice e lavastoviglie: il ponte tra acqua ed energia</h2>
+  <p>Un secondo dataset misura il consumo elettrico di lavatrici, lavastoviglie e asciugatrici in centinaia di altre case (<b data-draw="e-houses" data-source="energy_reference" data-field="houses" data-where="device=lavatrice" class="dash-skeleton">—</b> con una lavatrice monitorata). Non sono le case dei sensori d'acqua, ma danno le distribuzioni di riferimento che mancavano: quanta energia consuma un ciclo, quanto dura, quante volte a settimana si usa e a che ora parte. Le abbiamo usate in tre modi: per rendere più affidabile il riconoscimento degli elettrodomestici dall'acqua, per stimarne l'energia e per il coaching energetico.</p>
+  <h3 id="h-eref">Il riferimento elettrico</h3>
+  <div class="tablewrap">
+    <table data-source="energy_reference" data-row-key="device" id="tab-energy">
+      <thead><tr>
+        <th data-field="device">Dispositivo</th><th data-field="houses" class="n">Case</th><th data-field="cycles" class="n">Cicli</th>
+        <th data-field="kwh_cycle_p50" class="n">kWh per ciclo (mediana)</th><th class="n">kWh per ciclo (metà centrale)</th>
+        <th data-field="duration_min_p50" class="n">Durata (min)</th><th data-field="cycles_week_p50" class="n">Cicli/settimana</th>
+        <th data-field="kwh_year_house" class="n">kWh/anno per casa</th><th data-field="f1_pct" class="n">Avvii in fascia F1</th>
+      </tr></thead>
+      <tbody data-draw="tab-energy"></tbody>
+    </table>
+  </div>
+
+  <h3 id="h-cycles">Cicli a settimana: dall'acqua contro il riferimento elettrico</h3>
+  <p>Il riconoscimento dall'acqua ora usa il riferimento come prior: un ciclo deve avere ora di avvio e durata plausibili, in un giorno si accettano al massimo i cicli del 95° percentile elettrico, e i riempimenti della lavatrice devono chiudersi di colpo come fa un'elettrovalvola (la cassetta del WC chiude piano). Gli elettrodomestici assenti dal questionario non vengono cercati. Una casa che resta oltre il 95° percentile è segnalata: lì l'acqua da sola non basta a separare la lavatrice dagli altri usi.</p>
+  <p class="note">Banda grigia: metà centrale delle case del dataset elettrico (25°–75° percentile); tratteggio lungo: mediana; tratteggio corto: 95° percentile.</p>
+  <div class="chart" data-draw="chart-cycles" data-source="appliance_compare" id="chart-cycles"></div>
+  <h3 id="h-ehours">A che ora partono (quota dei cicli per ora)</h3>
+  <p class="note">Barre: cicli rilevati dall'acqua nelle nostre case. Linea: dataset elettrico.</p>
+  <div class="chart" data-draw="chart-hours" data-source="appliance_hours" id="chart-hours"></div>
+  <p class="note">Le lavastoviglie rilevate dall'acqua partono spesso verso le 7, mentre nel riferimento elettrico partono soprattutto dopo pranzo e dopo cena: una parte dei cicli mattutini è probabilmente altro (la routine del bagno). È il prossimo punto da migliorare.</p>
+
+  <h3 id="h-ekwh">Energia stimata di lavatrice e lavastoviglie nelle nostre case</h3>
+  <p class="note">Cicli rilevati dall'acqua × energia mediana per ciclo del riferimento, a 0,28 €/kWh. È una stima: l'energia reale dipende dai programmi usati.</p>
+  <div class="legend" data-draw="legend-kwh" data-source="appliance_compare"></div>
+  <div class="chart" data-draw="chart-kwh" data-source="appliance_compare" id="chart-kwh"></div>
+
+  <h3 id="h-ecoach">Coaching energetico</h3>
+  <div class="ideas">
+    <div class="card"><span class="tag">Fasce orarie</span><h4>Spostare i lavaggi fuori dalla fascia F1</h4><p>Il <b data-draw="e-f1" data-source="energy_reference" data-field="f1_pct" data-where="device=lavatrice">—</b> dei lavaggi parte nei giorni feriali tra le 8 e le 19, la fascia più cara per chi ha una tariffa bioraria. Con l'avvio ritardato la stessa lavatrice costa meno di sera o nel weekend.</p></div>
+    <div class="card"><span class="tag">Programmi</span><h4>Programmi eco e temperature basse</h4><p>Un lavaggio mediano consuma <b data-draw="e-wash-kwh" data-source="energy_reference" data-field="kwh_cycle_p50" data-where="device=lavatrice">—</b> kWh. Portarlo al livello dei lavaggi più leggeri (25° percentile) risparmia <b data-draw="e-eco" data-source="energy_reference" data-field="eco_saving_kwh_cycle" data-where="device=lavatrice">—</b> kWh a ciclo: la differenza la fanno soprattutto temperatura e programma.</p></div>
+    <div class="card"><span class="tag">Asciugatrice</span><h4>Stendere quando si può</h4><p>Nelle case con asciugatrice il <b data-draw="e-dry" data-source="energy_reference" data-field="dryer_after_wash_pct" data-where="device=lavatrice">—</b> dei lavaggi è seguito da un ciclo di asciugatura, che consuma in mediana <b data-draw="e-dry-kwh" data-source="energy_reference" data-field="kwh_cycle_p50" data-where="device=asciugatrice">—</b> kWh: quanto un lavaggio intero.</p></div>
+    <div class="card"><span class="tag">Lavastoviglie</span><h4>Lavastoviglie piena invece che a mano</h4><p>Un ciclo consuma <b data-draw="e-dish-kwh" data-source="energy_reference" data-field="kwh_cycle_p50" data-where="device=lavastoviglie">—</b> kWh e, dai nostri sensori, pochi litri d'acqua. Lavare a mano con l'acqua calda corrente ne usa di solito molti di più: a pieno carico la lavastoviglie conviene.</p></div>
+  </div>
+</section>
+
 <section id="proposte">
-  <p class="eyebrow">Capitolo 5 · Proposte</p>
+  <p class="eyebrow">Capitolo 6 · Proposte</p>
   <h2>Cosa costruire adesso</h2>
   <p>I dati al secondo permettono molto più di una bolletta: un servizio che vede le perdite in poche ore, sa cosa succede in casa e lo trasforma in risparmi misurabili. Le proposte, in ordine di impatto e fattibilità.</p>
   <div class="ideas">
@@ -180,6 +239,8 @@
     <p><b>Pipeline.</b> Pulizia (codici di errore 2³¹−1, correzione del contatore con programmazione dinamica), segmentazione degli eventi, separazione degli usi sovrapposti (edge pairing), classificazione ibrida: cicli di elettrodomestici, template delle cassette (DBSCAN), verosimiglianza fisica con prior di letteratura (REU2016, SEQREUS, WEUSEDTO) adattata a ogni casa, firma idraulica ΔP/Q², ricostruzione delle docce interrotte.</p>
     <p><b>Perdite.</b> Minimum Night Flow con baseline e CUSUM, assenza di pause di 15 minuti, flusso continuo, burst, bassa portata prolungata, rabbocchi periodici della cassetta, volume sotto soglia dal contatore, test di pressione a valvola chiusa. Validati su dati sintetici con perdite note; sui dati reali non ci sono perdite confermate.</p>
     <p><b>Spreco.</b> Doccia: volume oltre min(portata, 8 l/min) × min(durata, 5 min). WC: volume oltre 6 litri per scarico. Rubinetti: con portata oltre 6 l/min, la quota che un aeratore da 5 l/min eviterebbe. Perdite: volume misurato degli episodi. Tariffa 2,3 €/m³; energia doccia: 60% acqua calda a +25 °C, rendimento 90%, 0,12 €/kWh, 0,2 kg CO₂/kWh.</p>
+    <p><b>Riferimento elettrico.</b> Da un dataset di cicli elettrici di lavatrici, lavastoviglie e asciugatrici di altre case si ricavano solo distribuzioni aggregate (energia e durata per ciclo, ora di avvio, cicli al giorno e a settimana, fasce F1/F2/F3, asciugatrice dopo il lavaggio). Servono come prior per il riconoscimento dei cicli dall'acqua e come stima dell'energia per ciclo; non sono misure delle nostre case.</p>
+    <p><b>Banco WEUSEDTO.</b> Dataset aperto di un appartamento di Napoli (Di Mauro, Venticinque, Santonastaso, Di Nardo, SoftwareX 2022; github.com/AnnaDiMauro/WEUSEDTO-Data, CC-BY 4.0). Le serie per utenza (mL/s, un campione al secondo in attività) sono ricostruite a 1 Hz e sommate in un contatore virtuale campionato ogni 1,2 s, senza pressione; ogni blocco di giorni consecutivi con i sensori attivi è analizzato come una casa. WC e lavastoviglie hanno solo gli orari: la forma è sintetica. Lo abbiamo usato come verifica esterna e per diagnosticare due limiti (bidet e rabbocchi della lavatrice); le correzioni provate non sono state adottate perché peggioravano le nostre case. Comando: <code>uv run run.py weusedto</code>.</p>
     <p><b>Limiti.</b> Diari pochi e approssimativi; la temperatura dell'acqua del sensore non è affidabile e non è usata; il diario B (EWCS30143) cade in un periodo senza dati; occupanti noti solo per 3 abitazioni; risparmi stimati, da verificare con interventi reali.</p>
     <p>Ogni numero del report rimanda alla sua fonte (pannello Fonti), che contiene anche il codice Python che l'ha generata.</p>
   </details>
@@ -188,3 +249,4 @@
 </div>
 <script src="app.js"></script>
 <script src="charts.js"></script>
+<script src="energy.js"></script>

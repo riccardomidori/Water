@@ -216,6 +216,51 @@ def cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_appliances(args: argparse.Namespace) -> int:
+    """Ricalcola il riferimento elettrico di lavatrice, lavastoviglie e asciugatrice.
+
+    Args:
+        args: Argomenti della riga di comando.
+
+    Returns:
+        Codice di uscita.
+    """
+    from water.analysis.appliances import build_reference, save_reference
+
+    ref = build_reference(Path(args.electric))
+    path = save_reference(ref)
+    for name, d in ref.devices.items():
+        logger.info(
+            f"{name}: {d.cycles} cicli in {d.houses} case, {d.wh['p50'] / 1000:.2f} kWh/ciclo, "
+            f"{d.cycles_per_week['p50']:.1f} cicli/settimana, {100 * d.band_share.get('F1', 0):.0f}% in F1"
+        )
+    logger.info(f"Riferimento salvato in {path}")
+    return 0
+
+
+def cmd_weusedto(args: argparse.Namespace) -> int:
+    """Banco di prova esterno sul dataset aperto WEUSEDTO (Napoli, usi misurati per utenza).
+
+    Args:
+        args: Argomenti della riga di comando.
+
+    Returns:
+        Codice di uscita.
+    """
+    from water.analysis.benchmark import benchmark
+    from water.reporting import log_table
+
+    res = benchmark(Path(args.out), Path(args.data))
+    for variant in res["variant"].unique(maintain_order=True):
+        log_table(
+            f"WEUSEDTO - {variant}",
+            res.filter(pl.col("variant") == variant)
+            .drop("variant", "days", "generated")
+            .with_columns(pl.selectors.float().round(1)),
+        )
+    return 0
+
+
 def cmd_mqtt(args: argparse.Namespace) -> int:
     """Avvia l'acquisizione MQTT -> MongoDB (Ctrl+C per fermare).
 
@@ -311,6 +356,13 @@ def build_parser() -> argparse.ArgumentParser:
     pr.add_argument("--out", default=str(OUTPUT / "report"))
     pr.add_argument("--no-diaries", action="store_true")
 
+    pa = sub.add_parser("appliances", help="riferimento elettrico per lavatrice/lavastoviglie/asciugatrice")
+    pa.add_argument("--electric", default="data/premium_dataset.parquet")
+
+    pw = sub.add_parser("weusedto", help="banco di prova sul dataset aperto WEUSEDTO (Napoli)")
+    pw.add_argument("--data", default="data/WEUSEDTO-Data-main/Dataset")
+    pw.add_argument("--out", default="output/weusedto")
+
     pq = sub.add_parser("mqtt", help="acquisizione MQTT -> MongoDB")
     pq.add_argument("--devices", nargs="*")
     pq.add_argument("--frequency", type=int)
@@ -339,6 +391,8 @@ def main(argv: list[str] | None = None) -> int:
         "simulate": cmd_simulate,
         "fleet": cmd_fleet,
         "report": cmd_report,
+        "appliances": cmd_appliances,
+        "weusedto": cmd_weusedto,
         "mqtt": cmd_mqtt,
         "devices": cmd_devices,
     }

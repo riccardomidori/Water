@@ -27,6 +27,7 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
+from water.analysis.appliances import ApplianceReference, cycle_log_likelihood, load_reference
 from water.core.config import ClassifierConfig
 
 CLASSES = [
@@ -104,7 +105,51 @@ def _hour_factor(hours: np.ndarray, weights: dict) -> np.ndarray:
 
 
 # ----------------------------------------------------------------------------- elettrodomestici
-def detect_appliance_cycles(uses: pl.DataFrame, cfg: ClassifierConfig) -> pl.DataFrame:
+def _washer_satellites(
+    uses: pl.DataFrame, anchors: list[int], excluded: np.ndarray, cfg: ClassifierConfig
+) -> list[int]:
+    """Rabbocchi e risciacqui brevi di un ciclo di lavatrice.
+
+    Le lavatrici moderne fanno un riempimento grande per fase e poi rabbocchi da 1-2 l e
+    risciacqui a impulsi da 2-5 l, tutti dalla stessa elettrovalvola (stessa portata). Fonte:
+    lavatrice misurata del dataset WEUSEDTO (Napoli).
+
+    Args:
+        uses: Usi scomposti.
+        anchors: Indici dei riempimenti grandi del ciclo.
+        excluded: Usi già assegnati o candidati riempimenti grandi.
+        cfg: Parametri del classificatore.
+
+    Returns:
+        Indici dei satelliti, ordinati.
+    """
+    t = uses["start"].to_numpy().astype("datetime64[s]").astype(np.int64)
+    vol = uses["volume_l"].to_numpy()
+    dur = uses["duration_s"].to_numpy()
+    flow = uses["plateau_flow_lpm"].to_numpy()
+    cv = uses["plateau_cv"].to_numpy()
+    q = float(np.median(flow[anchors]))
+    lo, hi = t[anchors[0]], t[anchors[-1]] + cfg.appliance_satellite_window_s
+    m = (
+        (t >= lo)
+        & (t <= hi)
+        & ~excluded
+        & (vol >= 0.5)
+        & (vol <= 6.0)
+        & (dur >= 4)
+        & (dur <= 60)
+        & (cv < 0.15)
+        & (np.abs(flow - q) / q <= cfg.appliance_satellite_flow_tol)
+    )
+    return np.flatnonzero(m).tolist()
+
+
+def detect_appliance_cycles(
+    uses: pl.DataFrame,
+    cfg: ClassifierConfig,
+    fixtures: dict[str, bool] | None = None,
+    reference: ApplianceReference | None = None,
+) -> pl.DataFrame:
     """Marca i riempimenti appartenenti a cicli di lavatrice/lavastoviglie.
 
     Un ciclo è una sequenza di >= ``appliance_min_fills`` riempimenti a elettrovalvola con
@@ -112,23 +157,38 @@ def detect_appliance_cycles(uses: pl.DataFrame, cfg: ClassifierConfig) -> pl.Dat
     ``appliance_max_cycle_s``. Lavatrice: riempimenti voluminosi (3.5-25 l, >= 40 s, almeno
     uno >= 6 l). Lavastoviglie: riempimenti piccoli (1-6 l) a < 4.5 l/min, simili tra loro.
 
+    Se è disponibile il riferimento elettrico (``water.analysis.appliances``), ogni ciclo
+    candidato deve avere un'ora di avvio e una durata plausibili per quel dispositivo
+    (log-verosimiglianza >= ``appliance_min_loglik``) e in un giorno si tengono al massimo i
+    cicli del 95° percentile osservato sul dataset elettrico, preferendo i più plausibili.
+    Gli elettrodomestici assenti secondo il questionario (``fixtures``) non vengono cercati.
+
     Args:
         uses: Usi scomposti (output di ``build_uses``).
         cfg: Parametri del classificatore.
+        fixtures: Presenza degli elettrodomestici (``{"lavastoviglie": False}`` = non cercarla).
+        reference: Riferimento elettrico; default quello salvato nel pacchetto.
 
     Returns:
-        ``uses`` con ``appliance_cycle`` (id del ciclo) e ``appliance_kind``.
+        ``uses`` con ``appliance_cycle``, ``appliance_kind`` e ``appliance_loglik``.
     """
+    reference = reference if reference is not None else load_reference()
     n = uses.height
     cyc = np.full(n, -1)
     kind = np.array([None] * n, dtype=object)
+    score = np.full(n, np.nan)
     if n == 0:
-        return uses.with_columns(appliance_cycle=pl.lit(None, pl.Int64), appliance_kind=pl.lit(None, pl.Utf8))
+        return uses.with_columns(
+            appliance_cycle=pl.lit(None, pl.Int64),
+            appliance_kind=pl.lit(None, pl.Utf8),
+            appliance_loglik=pl.lit(None, pl.Float64),
+        )
     t = uses["start"].to_numpy().astype("datetime64[s]").astype(np.int64)
     vol = uses["volume_l"].to_numpy()
     dur = uses["duration_s"].to_numpy()
     flow = uses["plateau_flow_lpm"].to_numpy()
     cv = uses["plateau_cv"].to_numpy()
+    tail = uses["tail_ratio"].to_numpy()
     used = np.zeros(n, dtype=bool)
     cycle_id = 0
     # Candidati specifici per tipo. Lavatrice: riempimenti lunghi e voluminosi (3.5-25 l,
@@ -145,7 +205,11 @@ def detect_appliance_cycles(uses: pl.DataFrame, cfg: ClassifierConfig) -> pl.Dat
             0.0,
         ),
     ]
+    accepted: list[tuple[str, list[int], float]] = []
     for kind_name, cand, max_vol_cv, min_max_vol in specs:
+        if fixtures and fixtures.get(kind_name) is False:
+            continue
+        dev_ref = reference.devices.get(kind_name) if reference else None
         ci = np.flatnonzero(cand & ~used)
         for s0 in ci:
             if used[s0]:
@@ -160,22 +224,50 @@ def detect_appliance_cycles(uses: pl.DataFrame, cfg: ClassifierConfig) -> pl.Dat
                 if abs(flow[j] - ref) / ref <= 0.2:
                     members.append(j)
                     ref = float(np.median(flow[members]))
-            if len(members) < cfg.appliance_min_fills:
+            satellites: list[int] = []
+            if kind_name == "lavatrice" and cfg.appliance_satellite_window_s > 0 and len(members) >= 2:
+                satellites = _washer_satellites(uses, members, used | cand, cfg)
+            if len(members) < cfg.appliance_min_fills and not (len(members) >= 2 and len(satellites) >= 2):
                 continue
-            span = t[members[-1]] - t[members[0]]
+            span = max(t[members[-1]], max((t[i] for i in satellites), default=0)) - t[members[0]]
             mf, dv = flow[members], vol[members]
             if span < 15 * 60 or np.std(mf) / np.mean(mf) > 0.12:
                 continue
             if np.std(dv) / np.mean(dv) > max_vol_cv or dv.max() < min_max_vol:
                 continue
+            # l'elettrovalvola chiude di colpo; il galleggiante della cassetta WC chiude piano
+            # (coda di portata decrescente): treni di scarichi WC non sono cicli di lavatrice
+            if kind_name == "lavatrice" and np.median(tail[members]) < cfg.appliance_min_tail_ratio:
+                continue
+            ll = 0.0
+            if dev_ref is not None:
+                ll = cycle_log_likelihood(dev_ref, int(t[members[0]] % 86400 // 3600), span / 60)
+                if ll < cfg.appliance_min_loglik:
+                    continue
+            members = sorted(members + satellites)
             for m in members:
-                cyc[m] = cycle_id
-                kind[m] = kind_name
                 used[m] = True
-            cycle_id += 1
+            accepted.append((kind_name, members, ll))
+    # al massimo i cicli/giorno del 95° percentile elettrico, tenendo i più plausibili
+    if reference is not None:
+        by_day: dict[tuple[str, int], list[int]] = {}
+        for i, (k, members, _) in enumerate(accepted):
+            by_day.setdefault((k, int(t[members[0]] // 86400)), []).append(i)
+        drop: set[int] = set()
+        for (k, _), idx in by_day.items():
+            cap = int(reference.devices[k].cycles_per_day["p95"]) if k in reference.devices else len(idx)
+            if len(idx) > cap:
+                drop.update(sorted(idx, key=lambda i: accepted[i][2])[: len(idx) - cap])
+        accepted = [a for i, a in enumerate(accepted) if i not in drop]
+    for cycle_id, (kind_name, members, ll) in enumerate(accepted):
+        for m in members:
+            cyc[m] = cycle_id
+            kind[m] = kind_name
+            score[m] = ll
     return uses.with_columns(
         appliance_cycle=pl.Series(cyc).replace(-1, None).cast(pl.Int64),
         appliance_kind=pl.Series(kind.tolist(), dtype=pl.Utf8),
+        appliance_loglik=pl.Series(score),
     )
 
 
@@ -251,6 +343,15 @@ def mine_fixture_templates(uses: pl.DataFrame, min_samples: int | None = None) -
             cen = np.median(X[lab == c], axis=0)
             Xa = np.c_[np.log(np.clip(vol, 1e-3, None)) / 0.10, np.log(np.clip(dur, 1, None)) / 0.12, flow / 0.4]
             cist_dist = np.minimum(cist_dist, np.sqrt(((Xa - cen) ** 2).sum(axis=1)))
+            # doppio tasto: lo stesso galleggiante riempie con la stessa portata e lo stesso tempo
+            # per litro, anche se lo scarico pieno ha un volume diverso da quello ridotto
+            vc, dc, fc = float(np.median(v)), float(np.median(d)), float(np.median(flow[mem]))
+            same_valve = np.sqrt(
+                ((flow - fc) / 0.4) ** 2
+                + ((np.log(np.clip(dur, 1, None) / np.clip(vol, 1e-3, None)) - np.log(dc / vc)) / 0.15) ** 2
+            )
+            dual = (vol >= 0.6 * vc) & (vol <= 2.5 * vc)
+            cist_dist = np.where(dual, np.minimum(cist_dist, same_valve), cist_dist)
     return done()
 
 
@@ -261,9 +362,10 @@ class PhysicalEndUseClassifier:
         cfg: ClassifierConfig | None = None,
         priors: dict[str, ClassPrior] | None = None,
         fixtures: dict[str, bool] | None = None,
-    ):
+    ) -> None:
         self.cfg = cfg or ClassifierConfig()
         self.priors = priors or default_priors()
+        self.fixtures = fixtures
         # fixtures presenti in casa (dal questionario "Descrizione utenza"): False = escludi classe
         if fixtures:
             for name, present in fixtures.items():
@@ -312,7 +414,7 @@ class PhysicalEndUseClassifier:
                     if has_templates:
                         # l'abitazione ha cassette note: uno scarico deve somigliare a una di esse
                         dist = uses["cistern_distance"].to_numpy()
-                        s += np.where(cist, 0.0, np.where(dist <= 3.0, 1.0, -2.5))
+                        s += np.where(cist, 0.0, np.where(dist <= 3.0, 1.0, -1.5))
                 elif name in ("rubinetto", "rubinetto_prolungato", "bidet", "doccia"):
                     s += np.where(cist, -2.0, 0.0)
             # firma idraulica appresa
@@ -400,7 +502,7 @@ class PhysicalEndUseClassifier:
         if uses.is_empty():
             return uses
         self._session_ids = None
-        uses = detect_appliance_cycles(uses, self.cfg)
+        uses = detect_appliance_cycles(uses, self.cfg, fixtures=self.fixtures)
         uses = mine_fixture_templates(uses)
         # un "ciclo" fatto in maggioranza di copie di una cassetta WC (template che compare a
         # tutte le ore, non solo durante i cicli) è una serie di sciacquoni: si scioglie

@@ -56,6 +56,18 @@ class ClassifierConfig:
     # Finestra per riconoscere i cicli di elettrodomestici (treni di riempimenti a elettrovalvola)
     appliance_max_gap_s: float = 60 * 60  # la fase di lavaggio scalda per decine di minuti senza prelievi
     appliance_min_fills: int = 3
+    # log-verosimiglianza minima (ora di avvio + durata) rispetto al riferimento elettrico
+    appliance_min_loglik: float = -1.0
+    # coda di portata (ultimo 30% / plateau) mediana minima dei riempimenti della lavatrice
+    appliance_min_tail_ratio: float = 0.8
+    # Riempimenti "satellite" della lavatrice (rabbocchi e risciacqui brevi, 0.5-6 l, alla stessa
+    # portata del ciclo +-12%) entro questa finestra dopo l'ultimo riempimento grande: fanno
+    # parte del ciclo; con almeno 2 satelliti bastano 2 riempimenti grandi. Disattivato (0):
+    # sul dataset WEUSEDTO porta l'F1 della lavatrice da 23 a 86, ma nelle nostre case, dove
+    # rabbocchi, WC e rubinetti hanno la stessa portata, aumenta cicli e litri oltre il
+    # riferimento elettrico e peggiora il diario DG (docs/ANALISI_ACQUA.md, sezione 8).
+    appliance_satellite_window_s: float = 0.0
+    appliance_satellite_flow_tol: float = 0.12
     appliance_max_cycle_s: float = 4 * 3600
     # Adattamento all'abitazione: dopo la prima passata si ristimano le distribuzioni per classe
     household_adaptation: bool = True

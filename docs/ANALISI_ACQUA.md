@@ -278,3 +278,82 @@ Possibili sviluppi:
 - Britton T.C., Stewart R.A., O'Halloran K.R. (2013). Smart metering: enabler for rapid and effective post meter leakage identification and water loss management. *Journal of Cleaner Production* 54, 166-176.
 - Farah E., Shahrour I. (2017). Leakage detection using smart water system: combination of water balance and automated minimum night flow. *Water Resources Management* 31(15).
 - Vitter J.S., Webber M. (2018). Water event categorization using sub-metered water and coincident electricity data. *Water* 10(6), 714.
+
+## 7. Riferimento elettrico per gli elettrodomestici
+
+`water/analysis/appliances.py` ricava da un dataset di cicli elettrici (`data/premium_dataset.parquet`:
+`house_id, device, start_time, end_time, energy` in Wh; 508 case, ~19.400 cicli, novembre–dicembre 2026)
+solo **distribuzioni aggregate** per lavatrice, lavastoviglie e asciugatrice. Il risultato è salvato in
+`water/analysis/resources/appliance_reference.json` e si rigenera con `uv run run.py appliances`.
+
+| | Lavatrice | Lavastoviglie | Asciugatrice |
+|---|---|---|---|
+| kWh per ciclo (mediana; metà centrale) | 0,46 (0,26–0,71) | 0,71 (0,42–0,96) | 0,49 (0,25–0,81) |
+| Durata mediana | 74 min | 67 min | 77 min |
+| Cicli/settimana per casa (mediana; 95° percentile) | 3,8 (11,8) | 3,3 (10,4) | 2,1 (7,1) |
+| Avvii in fascia F1 | 50% | 33% | 46% |
+
+Nelle case con asciugatrice il 27% dei lavaggi è seguito da un ciclo di asciugatura entro 3 ore.
+
+Usi:
+1. **Prior nel riconoscimento dei cicli dall'acqua** (`detect_appliance_cycles`): log-verosimiglianza di
+   ora di avvio e durata (soglia `appliance_min_loglik`), al massimo i cicli/giorno del 95° percentile,
+   esclusione degli elettrodomestici assenti dal questionario. Insieme al criterio fisico
+   dell'elettrovalvola (i riempimenti della lavatrice chiudono di colpo: coda di portata ≥ 0,8, mentre la
+   cassetta del WC chiude piano) ha riportato i cicli di lavatrice nella norma in 7 case su 8
+   (es. utenza L, single: da 10,7 a 4,6 cicli/settimana). EWCS30143 (B) resta a 17,7 cicli/settimana ed è
+   segnalata come poco plausibile: con pressione bassa e portate tutte uguali l'acqua da sola non basta.
+2. **Energia stimata** dei cicli rilevati dall'acqua (cicli × kWh mediani per ciclo, 0,28 €/kWh).
+3. **Coaching energetico**: fasce orarie, programmi eco (differenza tra mediana e 25° percentile),
+   asciugatrice.
+
+Effetto sulla validazione con i diari (presenza entro la tolleranza): DG WC 79% → 85%, L doccia 50% → 75%,
+L WC 87% → 67% (il valore precedente era gonfiato da una lavatrice sovrastimata), lavatrice invariata.
+Per riconoscere i due scarichi di una cassetta a doppio tasto, la distanza dalla cassetta usa anche
+"stessa portata e stesso tempo per litro".
+
+## 8. Banco di prova esterno: WEUSEDTO (Napoli)
+
+`water/sources/weusedto.py` e `water/analysis/benchmark.py`, comando `uv run run.py weusedto`
+(risultati in `output/weusedto/metrics.json`, dataset `benchmark` del report).
+
+**Dataset.** Di Mauro, Venticinque, Santonastaso, Di Nardo (2022), *WEUSEDTO*, SoftwareX; dati CC-BY 4.0
+in `data/WEUSEDTO-Data-main`. Un appartamento, una persona. Lavabo, bidet, lavello, doccia e lavatrice
+hanno un flussimetro dedicato (portata in mL/s, un campione al secondo in attività, un battito ogni ~5
+minuti a riposo). WC e lavastoviglie sono solo elenchi di eventi; il contatore generale copre poche
+settimane e i suoi valori non sono interpretabili, quindi non è usato.
+
+**Metodo.** Ogni utenza è ricostruita a 1 Hz (buchi fino a 3 s mantenuti) e le utenze sono sommate in
+un contatore virtuale campionato ogni 1,2 s, senza pressione. WC (cassetta doppio tasto 3/6 l a 9 l/min)
+e lavastoviglie (4 riempimenti per il volume dichiarato) hanno forma sintetica agli orari reali. Si
+usano i 295 giorni in cui i quattro sensori dei rubinetti trasmettono; ogni blocco di giorni
+consecutivi è analizzato come una casa. Metriche sugli usi da almeno 0,2 l.
+
+| Uso (pipeline attuale) | Usi veri | Richiamo | Precisione | F1 | Errore volume |
+|---|---|---|---|---|---|
+| Doccia | 491 | 30% | 54% | 39% | −31% |
+| WC (forma sintetica) | 980 | 91% | 72% | 81% | +26% |
+| Bidet | 678 | 9% | 10% | 9% | +98% |
+| Rubinetti | 4630 | 85% | 82% | 84% | +12% |
+| Lavatrice | 458 | 15% | 81% | 25% | −56% |
+| Lavastoviglie (forma sintetica) | 164 | 17% | 27% | 21% | −52% |
+
+Accuratezza 69,6%; 83,4% leggendo bidet e rubinetti insieme.
+
+**Cosa è stato provato e perché non è stato adottato.**
+1. *Prior del bidet dalle misure WEUSEDTO* (1,1 l, 27 s, 3 l/min; stimati sul 2019, verificati sul
+   2020). F1 del bidet 9% → 24%, ma richiamo dei rubinetti 84% → 73% e accuratezza 67% → 63%: il bidet in
+   questa casa è fisicamente identico a un lavabo. Anche aggiornando insieme bidet, rubinetti e doccia
+   l'accuratezza raggruppata scende (81% → 79%). Non adottato.
+2. *Satelliti della lavatrice* (`appliance_satellite_window_s`): rabbocchi e risciacqui brevi alla stessa
+   portata dei riempimenti grandi entro 30 minuti fanno parte del ciclo. Su WEUSEDTO l'F1 della
+   lavatrice passa da 25% a 82% e l'errore sul volume da −56% a −11%. Nelle nostre case però, sul diario
+   DG, la presenza dei rubinetti scende da 82% a 78% e quella del WC da 82% a 76%. I cicli settimanali
+   salgono ovunque (L, single: 4,4 → 5,6; 30192: 4,6 → 6,0) e B sale fino a 15. Una variante prudente
+   (solo estensione di cicli già validi, tolleranza ±6%) dimezza il guadagno su WEUSEDTO e porta comunque
+   i litri per ciclo oltre i 70. Il parametro resta nel codice, disattivato.
+
+**Cosa se ne ricava.** I litri del bidet nelle nostre case vanno letti insieme ai rubinetti (in WEUSEDTO
+una persona usa ~3 l/giorno di bidet; nell'abitazione L, anch'essa single, ne attribuiamo ~37). I litri
+della lavatrice stimati dall'acqua sono probabilmente un minimo: i rabbocchi brevi finiscono in altre
+classi. La doccia breve e interrotta resta il punto debole, come nei diari.

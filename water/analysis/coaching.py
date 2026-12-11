@@ -35,6 +35,7 @@ class CoachingConfig:
     hot_delta_t_c: float = 25.0
     heater_efficiency: float = 0.9
     energy_eur_per_kwh: float = 0.12
+    electricity_eur_per_kwh: float = 0.28  # elettricità domestica (assunzione, mercato libero 2026)
     co2_kg_per_kwh: float = 0.2  # caldaia a gas (~0.2 kg CO2/kWh termico)
     benchmark_l_person_day: float = 215.0
     min_saving_m3_year: float = 1.0  # sotto questa soglia un'azione non-perdita non viene proposta

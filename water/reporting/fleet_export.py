@@ -15,6 +15,7 @@ from pathlib import Path
 
 import polars as pl
 
+from water.analysis.appliances import load_reference
 from water.analysis.coaching import (
     LEAK_ITEMS,
     CoachingConfig,
@@ -282,6 +283,120 @@ def export_datasets(fleet_dir: Path, out: Path, diaries: bool = True) -> list[Pa
                 [Path(__file__).parent.parent / "analysis" / "simulation.py"],
             )
         )
+    files.extend(_appliances(fleet, days, out, cfg, code))
+    bench = Path("output/weusedto/metrics.json")
+    if bench.exists():
+        files.append(
+            _write(
+                out,
+                "benchmark",
+                pl.read_json(bench),
+                f"{bench} (uv run run.py weusedto; dataset aperto WEUSEDTO, Di Mauro et al. 2022, CC-BY 4.0)",
+                [
+                    Path(__file__).parent.parent / "analysis" / "benchmark.py",
+                    Path(__file__).parent.parent / "sources" / "weusedto.py",
+                ],
+            )
+        )
+    return files
+
+
+def _appliances(fleet: FleetData, days: pl.DataFrame, out: Path, cfg: CoachingConfig, code: list[Path]) -> list[Path]:
+    """Ponte acqua-energia: cicli rilevati dall'acqua contro il riferimento elettrico.
+
+    Args:
+        fleet: Risultati di flotta.
+        days: Giorni equivalenti per device.
+        out: Cartella dei JSON.
+        cfg: Tariffe (elettricità).
+        code: File di codice da allegare ai dataset.
+
+    Returns:
+        I file scritti (nessuno se manca il riferimento elettrico).
+    """
+    ref = load_reference()
+    if ref is None:
+        return []
+    code = [*code, Path(__file__).parent.parent / "analysis" / "appliances.py"]
+    src = f"Riferimento elettrico {ref.source}: {ref.houses} case, {ref.days:.0f} giorni (solo distribuzioni aggregate)"
+    files = []
+    # riferimento per dispositivo
+    rows = []
+    for name, d in ref.devices.items():
+        rows.append(
+            {
+                "device": name,
+                "cycles": d.cycles,
+                "houses": d.houses,
+                "kwh_cycle_p25": d.wh["p25"] / 1000,
+                "kwh_cycle_p50": d.wh["p50"] / 1000,
+                "kwh_cycle_p75": d.wh["p75"] / 1000,
+                "duration_min_p50": d.duration_min["p50"],
+                "cycles_week_p25": d.cycles_per_week["p25"],
+                "cycles_week_p50": d.cycles_per_week["p50"],
+                "cycles_week_p75": d.cycles_per_week["p75"],
+                "cycles_week_p95": d.cycles_per_week["p95"],
+                "kwh_year_house": d.kwh_year_per_house,
+                "f1_pct": 100 * d.band_share.get("F1", 0),
+                "f2_pct": 100 * d.band_share.get("F2", 0),
+                "f3_pct": 100 * d.band_share.get("F3", 0),
+                "eco_saving_kwh_cycle": (d.wh["p50"] - d.wh["p25"]) / 1000,
+                "dryer_after_wash_pct": ref.dryer_after_wash_pct if name == "lavatrice" else None,
+            }
+        )
+    files.append(_write(out, "energy_reference", pl.DataFrame(rows).sort("device"), src, code))
+
+    # cicli dall'acqua per abitazione, confrontati con il riferimento
+    cyc = (
+        fleet.uses.filter(pl.col("appliance_cycle").is_not_null() & pl.col("appliance_kind").is_not_null())
+        .group_by("device_id", "month", "appliance_cycle", "appliance_kind")
+        .agg(start=pl.col("start").min(), litres=pl.col("volume_l").sum())
+        .rename({"appliance_kind": "device"})
+    )
+    comp = (
+        cyc.group_by("device_id", "device")
+        .agg(cycles=pl.len(), litres_cycle=pl.col("litres").median())
+        .join(days.select("device_id", "days"), on="device_id")
+        .with_columns(cycles_week=pl.col("cycles") / pl.col("days") * 7)
+    )
+    extra = []
+    for r in comp.iter_rows(named=True):
+        d = ref.devices.get(r["device"])
+        if d is None:
+            continue
+        kwh_year = r["cycles_week"] * 52.18 * d.wh["p50"] / 1000
+        extra.append(
+            {
+                "device_id": r["device_id"],
+                "device": r["device"],
+                "ref_p25": d.cycles_per_week["p25"],
+                "ref_p50": d.cycles_per_week["p50"],
+                "ref_p75": d.cycles_per_week["p75"],
+                "ref_p95": d.cycles_per_week["p95"],
+                "plausible": r["cycles_week"] <= d.cycles_per_week["p95"],
+                "kwh_year": kwh_year,
+                "eur_year": kwh_year * cfg.electricity_eur_per_kwh,
+                "water_m3_year": r["cycles_week"] * 52.18 * r["litres_cycle"] / 1000,
+            }
+        )
+    comp = comp.join(pl.DataFrame(extra), on=["device_id", "device"]).drop("days").sort("device", "device_id")
+    files.append(_write(out, "appliance_compare", comp, src + "; cicli rilevati dall'acqua in output/fleet", code))
+
+    # ora di avvio: riferimento elettrico contro cicli rilevati dall'acqua
+    hours = []
+    for name, d in ref.devices.items():
+        hours.extend(
+            {"device": name, "source": "elettrico", "hour": h, "share_pct": 100 * v} for h, v in enumerate(d.hour_share)
+        )
+    wh = cyc.with_columns(hour=pl.col("start").dt.hour()).group_by("device", "hour").len()
+    for name in wh["device"].unique().to_list():
+        g = wh.filter(pl.col("device") == name)
+        tot = g["len"].sum()
+        counts = dict(zip(g["hour"].to_list(), g["len"].to_list(), strict=True))
+        hours.extend(
+            {"device": name, "source": "acqua", "hour": h, "share_pct": 100 * counts.get(h, 0) / tot} for h in range(24)
+        )
+    files.append(_write(out, "appliance_hours", pl.DataFrame(hours), src, code))
     return files
 
 
